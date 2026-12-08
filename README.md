@@ -33,3 +33,4 @@ python -m unittest -v
 - Each ticket stores agent outcomes, elapsed time and any token usage returned by the provider. The demo limits guest message length, model output tokens, and provider request time. The staff key is a shared demo credential.
 
 See [test results and demo walkthrough](DEMO.md). The automated run used SQLite and deterministic or stubbed classifiers. Live n8n, Supabase and OpenAI require service access for end-to-end verification.
+

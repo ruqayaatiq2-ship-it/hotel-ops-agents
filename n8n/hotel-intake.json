@@ -1,0 +1,95 @@
+{
+  "name": "Hotel guest intake",
+  "nodes": [
+    {
+      "name": "Guest webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "hotel-guest-request",
+        "authentication": "headerAuth",
+        "responseMode": "responseNode"
+      },
+      "id": "hotel-node-0"
+    },
+    {
+      "name": "Python intake",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        250,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "http://127.0.0.1:8000/requests",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.body) }}",
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "responseFormat": "json"
+            }
+          },
+          "timeout": 26000
+        }
+      },
+      "id": "hotel-node-1"
+    },
+    {
+      "name": "Return ticket",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.4,
+      "position": [
+        500,
+        0
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ $json.body }}",
+        "options": {
+          "responseCode": "={{ $json.statusCode }}"
+        }
+      },
+      "id": "hotel-node-2"
+    }
+  ],
+  "connections": {
+    "Guest webhook": {
+      "main": [
+        [
+          {
+            "node": "Python intake",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Python intake": {
+      "main": [
+        [
+          {
+            "node": "Return ticket",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "active": false
+}

@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Harbor House | Guest Services</title>
+<style>
+:root{color-scheme:light;font:16px system-ui,sans-serif;color:#173333;background:#f4f1e8}
+*{box-sizing:border-box}body{margin:0}header{background:#123c3a;color:#f8f2df;padding:1.2rem max(5%,calc((100% - 1080px)/2));font-family:Georgia,serif;font-size:1.45rem}
+main{max-width:1120px;margin:auto;padding:3rem 1.4rem}h1,h2{font-family:Georgia,serif;font-weight:normal}h1{font-size:clamp(2rem,5vw,3.6rem);margin:0 0 .5rem}h2{margin-top:0}p{line-height:1.55}.intro{margin-bottom:2rem}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:1.3rem}section{background:#fffdf7;border:1px solid #d9dfd3;border-radius:14px;padding:1.5rem;min-width:0}
+label{display:block;font-weight:650;margin:1rem 0 .4rem}textarea,input{width:100%;font:inherit;padding:.65rem;border:1px solid #92a7a0;border-radius:6px;background:white}textarea{resize:vertical}button{border:0;background:#176257;color:white;border-radius:7px;padding:.65rem .95rem;font:inherit;cursor:pointer}button:disabled{opacity:.5;cursor:wait}button.secondary{background:#e5ece7;color:#173333}button.reject{background:#7c392d}
+.actions{display:flex;flex-wrap:wrap;gap:.5rem;margin-top:.85rem}.status{overflow-wrap:anywhere}article{border-top:1px solid #d9dfd3;padding:.8rem 0}.source{color:#456052}footer{color:#456052;margin-top:1.25rem}
+@media(max-width:720px){.grid{grid-template-columns:1fr}main{padding-top:2rem}}
+</style>
+</head>
+<body>
+<header>Harbor House</header>
+<main>
+<div class="intro"><h1>Guest services</h1><p>Send a guest request or review cases that need a staff decision. Use fictional details in this demo.</p></div>
+<div class="grid">
+<section><h2>Guest request</h2>
+<form id="guest-form">
+<label for="message">How can we help?</label>
+<textarea id="message" rows="5" required maxlength="2000"></textarea>
+<div class="actions"><button type="submit">Send request</button><button class="secondary" type="button" id="retry" disabled>Resend last request</button></div>
+</form>
+<p class="source">Try “The AC in room 204 stopped working. I’d like a refund.”</p>
+<div id="guest-status" class="status" aria-live="polite"></div>
+</section>
+<section><h2>Staff review</h2>
+<form id="staff-form"><label for="staff-key">Staff key</label><input id="staff-key" type="password" required autocomplete="off"><div class="actions"><button>Load queue</button></div></form>
+<p id="staff-status" class="status" aria-live="polite"></p><div id="queue"></div>
+</section>
+</div>
+<footer id="mode">Checking intake connection…</footer>
+</main>
+<script>
+const get = id => document.getElementById(id);
+let lastRequest;
+
+function add(parent, tag, text) {
+  const node = document.createElement(tag);
+  node.textContent = text;
+  parent.append(node);
+  return node;
+}
+async function api(path, data, key) {
+  const headers = {};
+  if (key) headers.Authorization = 'Bearer ' + key;
+  if (data) headers['Content-Type'] = 'application/json';
+  const response = await fetch(path, {method: data ? 'POST' : 'GET', headers,
+    body: data ? JSON.stringify(data) : undefined});
+  const result = await response.json();
+  if (!response.ok) throw new Error(result.error || 'Request failed');
+  return result;
+}
+async function send(form, request) {
+  const status = get('guest-status');
+  const buttons = form.querySelectorAll('button');
+  buttons.forEach(button => button.disabled = true);
+  status.textContent = 'Processing request…';
+  try {
+    const result = await api('/guest', request);
+    status.replaceChildren();
+    add(status, 'p', (result.duplicate ? 'Existing ticket ' : 'Ticket ') + result.ticket_id);
+    if (result.work_order_queued) add(status, 'p', result.duplicate ? 'Existing work order reused.' : 'Maintenance work order queued.');
+    if (result.staff_review_needed) add(status, 'p', 'Waiting for staff review.');
+    for (const reply of result.replies) add(status, 'p', reply.text + ' (' + reply.source + ')');
+  } catch (error) {
+    status.textContent = error.message;
+  } finally {
+    buttons.forEach(button => button.disabled = false);
+  }
+}
+const guestForm = get('guest-form');
+guestForm.addEventListener('submit', event => {
+  event.preventDefault();
+  lastRequest = {event_id: crypto.randomUUID(), message: get('message').value};
+  send(guestForm, lastRequest);
+});
+get('retry').addEventListener('click', () => send(guestForm, lastRequest));
+
+async function loadQueue(message) {
+  const queue = get('queue');
+  queue.replaceChildren();
+  const status = get('staff-status');
+  try {
+    const {tickets} = await api('/staff', null, get('staff-key').value);
+    status.textContent = (message ? message + ' ' : '') + tickets.length + ' pending.';
+    for (const ticket of tickets) {
+      const card = add(queue, 'article', '');
+      add(card, 'strong', 'Ticket ' + ticket.ticket_id.slice(0, 8));
+      add(card, 'p', ticket.message);
+      add(card, 'p', ticket.review_reasons.join(' · '));
+      const note = add(card, 'input', '');
+      note.placeholder = 'Optional review note';
+      note.setAttribute('aria-label', 'Review note for ticket ' + ticket.ticket_id);
+      note.maxLength = 500;
+      const actions = add(card, 'div', '');
+      actions.className = 'actions';
+      for (const [label, decision] of [['Approve', 'approved'], ['Reject', 'rejected']]) {
+        const button = add(actions, 'button', label);
+        if (decision === 'rejected') button.className = 'reject';
+        button.onclick = async () => {
+          try {
+            await api('/staff/decision', {event_id: ticket.event_id, decision, note: note.value}, get('staff-key').value);
+            await loadQueue('Ticket ' + decision + '.');
+          } catch (error) {
+            status.textContent = error.message;
+          }
+        };
+      }
+    }
+  } catch (error) {
+    status.textContent = error.message;
+  }
+}
+get('staff-form').addEventListener('submit', event => {event.preventDefault(); loadQueue();});
+api('/health').then(({intake}) => {
+  get('mode').textContent = intake === 'n8n' ? 'Intake via n8n webhook' : 'Local demo · direct intake';
+}).catch(() => {get('mode').textContent = 'Intake connection unavailable';});
+</script>
+</body></html>
