@@ -2,6 +2,8 @@
 
 A runnable portfolio demo for a fictional hotel. A guest request can produce a policy reply, queue a maintenance work order and enter staff review under a single ticket ID.
 
+[Watch the three-minute walkthrough](hotel-ops-walkthrough.mp4) · [See the test results](DEMO.md)
+
 ## Run locally
 
 Use Python 3.10+ from the repository folder. The app uses the standard library and creates a SQLite database automatically.
