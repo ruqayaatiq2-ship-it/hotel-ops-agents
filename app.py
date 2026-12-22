@@ -10,7 +10,7 @@ from uuid import uuid4
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
-from agents import classify_locally, classify_with_model, coordinate
+from agents import classify_locally, classify_with_model, classify_with_gemini, coordinate
 from storage import SQLiteStore, SupabaseStore
 
 ROOT = Path(__file__).parent
@@ -139,11 +139,14 @@ def main():
     url = os.environ.get("SUPABASE_URL")
     store = (SupabaseStore(url, os.environ["SUPABASE_SERVICE_ROLE_KEY"]) if url
              else SQLiteStore(os.environ.get("SQLITE_PATH", "hotel.sqlite3")))
+    gemini_enabled = bool(os.environ.get("GEMINI_MODEL") or os.environ.get("GEMINI_API_KEY"))
+    if gemini_enabled and not (os.environ.get("GEMINI_MODEL") and os.environ.get("GEMINI_API_KEY")):
+        raise SystemExit("Set both GEMINI_MODEL and GEMINI_API_KEY to enable Gemini intake.")
     model_enabled = bool(os.environ.get("OPENAI_MODEL") or os.environ.get("OPENAI_API_KEY"))
-    if model_enabled and not (os.environ.get("OPENAI_MODEL") and os.environ.get("OPENAI_API_KEY")):
+    if not gemini_enabled and model_enabled and not (os.environ.get("OPENAI_MODEL") and os.environ.get("OPENAI_API_KEY")):
         raise SystemExit("Set both OPENAI_MODEL and OPENAI_API_KEY to enable model intake.")
     handler = make_handler(store, staff_key, ingest_key,
-                           classify_with_model if model_enabled else classify_locally,
+                           classify_with_gemini if gemini_enabled else classify_with_model if model_enabled else classify_locally,
                            os.environ.get("N8N_WEBHOOK_URL", ""), os.environ.get("N8N_WEBHOOK_KEY", ""))
     host, port = os.environ.get("HOST", "127.0.0.1"), int(os.environ.get("PORT", "8000"))
     with ThreadingHTTPServer((host, port), handler) as server:
