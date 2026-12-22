@@ -2,7 +2,9 @@
 import json
 import os
 import re
+import sys
 from time import monotonic
+from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
 POLICIES = {
@@ -49,9 +51,66 @@ def classify_with_model(message):
                       data=json.dumps(payload).encode(),
                       headers={"Content-Type": "application/json",
                                "Authorization": "Bearer " + os.environ["OPENAI_API_KEY"]})
-    with urlopen(request, timeout=8) as response:
-        body = json.load(response)
+    try:
+        with urlopen(request, timeout=8) as response:
+            body = json.load(response)
+    except HTTPError as error:
+        try:
+            details = json.load(error).get("error", {})
+            code = details.get("code") or details.get("type") or "unknown"
+            if not isinstance(code, str) or not re.fullmatch(r"[a-zA-Z0-9_-]{1,80}", code):
+                code = "unknown"
+        except (ValueError, TypeError, AttributeError, OSError):
+            code = "unknown"
+        print(f"OpenAI intake failed: HTTP {error.code} ({code})", file=sys.stderr, flush=True)
+        raise
+    except URLError as error:
+        print(f"OpenAI intake connection failed: {type(error.reason).__name__}", file=sys.stderr, flush=True)
+        raise
+    except TimeoutError:
+        print("OpenAI intake timed out.", file=sys.stderr, flush=True)
+        raise
     return json.loads(body["choices"][0]["message"]["content"]), body.get("usage", {}).get("total_tokens")
+
+
+def classify_with_gemini(message):
+    model = os.environ["GEMINI_MODEL"]
+    if not re.fullmatch(r"gemini-[a-zA-Z0-9.-]+", model):
+        raise ValueError("Invalid Gemini model name")
+    payload = {
+        "systemInstruction": {"parts": [{"text": SYSTEM}]},
+        "contents": [{"role": "user", "parts": [{"text": message}]}],
+        "generationConfig": {
+            "responseMimeType": "application/json",
+            "responseJsonSchema": {
+                "type": "object",
+                "properties": {
+                    "routes": {"type": "array", "items": {"type": "string", "enum": list(ROUTES)}},
+                    "room": {"type": "string"},
+                },
+                "required": ["routes", "room"],
+            },
+            "maxOutputTokens": 512,
+            "thinkingConfig": {"thinkingLevel": "minimal"},
+        },
+    }
+    request = Request(
+        f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
+        data=json.dumps(payload).encode(),
+        headers={"Content-Type": "application/json", "x-goog-api-key": os.environ["GEMINI_API_KEY"]},
+    )
+    try:
+        with urlopen(request, timeout=15) as response:
+            body = json.load(response)
+        parts = body["candidates"][0]["content"]["parts"]
+        output = "".join(part["text"] for part in parts if "text" in part and not part.get("thought"))
+        return json.loads(output), body.get("usageMetadata", {}).get("totalTokenCount")
+    except HTTPError as error:
+        print(f"Gemini intake failed: HTTP {error.code}", file=sys.stderr, flush=True)
+        raise
+    except (OSError, ValueError, KeyError, TypeError, IndexError) as error:
+        print(f"Gemini intake failed: {type(error).__name__}", file=sys.stderr, flush=True)
+        raise
 
 def coordinate(message, classifier=classify_locally, policies=POLICIES):
     log, reasons, replies = [], [], []
