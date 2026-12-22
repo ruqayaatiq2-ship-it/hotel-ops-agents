@@ -44,10 +44,12 @@ class SupabaseStore:
         self.key = key
 
     def query(self, method, filters=None, payload=None, prefer="return=representation"):
+        headers = {"apikey": self.key, "Content-Type": "application/json", "Prefer": prefer}
+        if not self.key.startswith("sb_secret_"):
+            headers["Authorization"] = "Bearer " + self.key
         request = Request(self.url + ("?" + urlencode(filters) if filters else ""),
                           method=method, data=json.dumps(payload).encode() if payload is not None else None,
-                          headers={"apikey": self.key, "Authorization": "Bearer " + self.key,
-                                   "Content-Type": "application/json", "Prefer": prefer})
+                          headers=headers)
         with urlopen(request, timeout=10) as response:
             return json.load(response)
 
