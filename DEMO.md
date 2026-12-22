@@ -2,6 +2,12 @@
 
 Ran `python -m unittest -v` against the local SQLite app. All 17 cases passed.
 
+## Live integration results — December 22, 2026
+
+The live smoke test passed with n8n, Gemini 3.5 Flash-Lite and Supabase. The guest request returned HTTP 201, queued a maintenance work order, retrieved policy H-02 and entered staff review. Gemini reported 90 total tokens. Staff rejection persisted, and resending the same event returned HTTP 200 with the original ticket and work order. Both live assertions passed.
+
+The three-minute video illustrates the earlier local demonstration.
+
 | Case | Expected behavior | Result |
 |---|---|---|
 | Checkout question | Reply cites H-01 | Pass |
